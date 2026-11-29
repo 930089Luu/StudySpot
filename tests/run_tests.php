@@ -19,6 +19,7 @@ const ARCHIVOS_DE_TESTS = [
     'us03_us05_ocupacion.php',
     'us08_horarios.php',
     'biblioteca_favorita.php',
+    'rnf_seguridad.php',
 ];
 
 function ejecutarArchivo(PDO $pdo, string $archivo): array
