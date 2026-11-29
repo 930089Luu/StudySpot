@@ -1,14 +1,14 @@
 <div align="center">
 
-<img src="docs/img/studyspot-horizontal-color.png" alt="StudySpot" width="420">
+<img src="public/img/studyspot-horizontal-color.png" alt="StudySpot" width="420">
 
-**Know how busy the library is before you leave home — and see where your friends are studying.**
+**Know how busy the library is before you leave home, and see where your friends are studying.**
 
-*QR check-in · real-time occupancy estimate · friends · points*
+*QR check-in · occupancy estimate · friends · points · ranking · opening hours*
 
 ![Course](https://img.shields.io/badge/course-Programming%20Lab%20%5B22356%5D-1B2A41)
 ![University](https://img.shields.io/badge/ISLA%20Gaia-2026%2F2027-0F9D8F)
-![Status](https://img.shields.io/badge/status-Sprint%201%20%C2%B7%20planning-orange)
+![Status](https://img.shields.io/badge/status-Sprint%202%20%C2%B7%20in%20progress-orange)
 ![PHP](https://img.shields.io/badge/PHP-backend-777BB4?logo=php&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-database-4479A1?logo=mysql&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-frontend-F7DF1E?logo=javascript&logoColor=black)
@@ -18,147 +18,214 @@
 
 ---
 
-> **Finding a free desk shouldn't depend on luck.** During exam weeks, students face overcrowded libraries, wasted trips and lost time, and coordinating with friends to sit together relies on scattered chat messages. StudySpot turns the search for a desk into a fast, collaborative and transparent process.
-
-## The problem
-
-Existing tools solve only a part of it. This comparison comes from the state of the art we analysed in Sprint 0, based on their public documentation:
-
-| Product | What it does well | Limitation |
-|---|---|---|
-| **Waitz** | Floor-level occupancy before you leave home, no personal data collected | Modelled estimates, large areas only, needs hardware installed by the institution |
-| **Affluences** | Occupancy updated every 60 seconds, seat reservations | Needs hardware and advance booking with QR confirmation |
-| **StudyRank** | Friends' presence and weekly leaderboard | Does not know whether you are at the library or how crowded it is |
-| **StudySpot** | Occupancy + friends + progress from a single piece of data | *Our goal* |
-
-None of them combine **occupancy** and **social study**, and occupancy products depend on infrastructure the student does not control.
-
-## The idea
-
-A **single voluntary check-in** feeds three things at once: the library's real-time occupancy, your friends' presence and your own progress. No sensors and no installation by the institution.
-
-1. The student scans the **QR code** of a library zone with the phone camera.
-2. The server validates the token and, if the phone is close to the library, starts a **study session**.
-3. When the student checks out (or the session expires), the session ends and **points** are awarded.
-4. Everyone can see **how full each library is**, at what times it is usually quiet and which friends are studying.
-
-### How occupancy is estimated
-
-Based on **Little's law** (L = λW): the average number of people in a space equals the arrival rate times the average length of stay. StudySpot counts active sessions, divides them by an **adoption factor** (the fraction of students who use the app, calibrated with manual head counts) and shows the result as a percentage of capacity. Because it is an estimate, the app shows a **reliability indicator** based on the number of active users.
+> **Finding a free desk shouldn't depend on luck.** StudySpot is a web app for university students. When they arrive at the library they scan the QR code of their zone, and when they leave the session ends. With those records, anyone can see how full each library is, at what times it is usually quiet and which friends are studying.
 
 ## Features
 
-| | Feature | Priority |
-|---|---|---|
-| US01 | Register with the institutional email | Must |
-| US02 | QR check-in (near the library) and check-out / automatic expiry | Must |
-| US03 | Map to pick a library and see its occupancy with a reliability indicator | Must |
-| US04 | Points for every study session | Must |
-| US05 | Typical busy and quiet time slots by day and hour | Should |
-| US06 | Friend requests and friends' location, only if they choose to share it | Should |
-| US07 | Weekly ranking among friends and shared weekly goal | Could |
-| US08 | Library opening hours and special calendar (exams, Christmas) | Could |
+| ID | Feature | Priority | Status |
+|---|---|---|---|
+| US01 | Register and sign in with the institutional email | Must | Done |
+| US02 | Check-in with QR (only near the library), check-out and automatic expiry after 4 h | Must | Done |
+| US03 | Map with the occupancy of each library and a reliability indicator | Must | Done |
+| US04 | Points for each study session (1 point per 15 minutes, up to 16) and total points on the profile | Must | Done |
+| US05 | Typical occupancy by hour and day of the week | Should | Done |
+| US06 | Friends: requests, voluntary location sharing, blocking | Should | Done |
+| US07 | Weekly ranking among friends and a shared weekly goal | Could | Done (extended to groups) |
+| US08 | Opening hours and special calendar (exams, holidays), managed by administrators | Could | Done |
+| US09 | Password recovery by email | Added in Sprint 2 | Done |
 
-### Privacy by design
+Extras added during Sprint 2: favourite library, open or closed status of each library (check-in is not allowed when it is closed), a social screen that groups friends and groups, and a customisable avatar.
 
-- Location sharing with friends is **voluntary and off by default**, and only between friends who have accepted the request.
-- The phone's coordinates are used **only to validate the check-in and are not stored**.
-- Passwords are stored hashed and all database queries use prepared statements.
+## How occupancy is estimated
+
+The occupancy estimate is **not** a sensor count. It uses the active study sessions:
+
+```
+people estimated = active sessions ÷ adoption factor
+occupancy (%)    = people estimated ÷ library capacity
+```
+
+The **adoption factor** is the fraction of students who use the app (calibrated with manual head counts). Because it is an estimate, every value comes with a **reliability indicator** based on the number of active users (low below 5, medium from 5 to 14, high from 15).
+
+Typical time slots use **Little's law** (L = λW) on the sessions of previous weeks.
+
+## Privacy by design
+
+- Friends can see each other's location only if both sides accept the friendship **and** the person chooses to share it. The option is off by default.
+- The phone's coordinates are used to validate the check-in and are **never stored** in the database.
+- Passwords are stored as hashes. Password-recovery tokens are stored only as SHA-256 hashes and can be used once.
+- All database access uses prepared statements (PDO).
+- Mapbox token and database credentials live in `config.php`, which is not committed.
 
 ## Architecture
 
-A simple client-server **layered monolith**, chosen because it is realistic for a one-semester project.
+A layered web application with no hardware dependency. The browser is the only client.
 
 ```mermaid
 flowchart TB
-  A["Mobile browser<br/>camera · geolocation"] --> B["1. User interface<br/>HTML · CSS · JavaScript · Mapbox GL JS"]
-  B --> C["2. Application logic (PHP API)<br/>auth · roles · QR and distance validation"]
-  C --> D["3a. Occupancy estimation<br/>Little's law · reliability · typical slots"]
-  C --> E["3b. Gamification<br/>points · ranking · weekly goal"]
-  D --> F[("4. MySQL<br/>prepared statements")]
-  E --> F
-  C --> F
+  A["Mobile or desktop browser<br/>camera · geolocation · Mapbox"] --> B["public/<br/>HTML · CSS · JavaScript modules<br/>api.js is the only file that calls fetch"]
+  B --> C["api/<br/>one PHP file per endpoint<br/>reads the request, returns JSON and an HTTP code"]
+  C --> D["src/<br/>business logic by module<br/>Usuarios · Sesiones · Ocupacion · Amigos · Gamificacion · Horarios · Correo"]
+  D --> E[("MySQL / MariaDB<br/>prepared statements")]
 ```
 
-### Data model
+### Main tables
 
-```mermaid
-erDiagram
-  USUARIO ||--o{ SESION_ESTUDIO : starts
-  ZONA ||--o{ SESION_ESTUDIO : hosts
-  BIBLIOTECA ||--|{ ZONA : contains
-  BIBLIOTECA ||--o{ HORARIO_BIBLIOTECA : has
-  BIBLIOTECA ||--o{ CALENDARIO_ESPECIAL : has
-  USUARIO ||--o{ AMISTAD : sends
-  USUARIO ||--o{ AMISTAD : receives
-```
+| Table | Purpose |
+|---|---|
+| `usuario` | Accounts (student or administrator), password hash, sharing switch |
+| `recuperacion_password` | Password-recovery tokens (hashed, single use, expiring) |
+| `biblioteca` | Libraries: address, coordinates, capacity, adoption factor |
+| `zona` | Zones of each library, each with its printed QR token |
+| `sesion_estudio` | Study sessions (no coordinates stored) |
+| `amistad` | Friend requests and friendships, one row per pair |
+| `bloqueo` | Blocks between users |
+| `horario_biblioteca` | Weekly opening hours (7 rows per library) |
+| `calendario_especial` | Special periods (exams, holidays) with closed or reduced hours |
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | HTML, CSS, JavaScript, Mapbox GL JS |
-| Backend | PHP on Apache |
-| Database | MySQL |
-| Platform | Web app for mobile browsers (no installation) |
-| Collaboration | GitHub (Issues and Projects) |
+| Frontend | HTML, CSS, JavaScript (ES modules), Mapbox GL JS, jsQR (QR reading) |
+| Backend | PHP on Apache (or the built-in PHP server for development) |
+| Database | MySQL / MariaDB (XAMPP) |
+| Email | PHPMailer (SMTP, or saved files in development mode) |
+| Tests | Plain PHP scripts with PASS / FAIL output, no external framework |
 
-## Planned project structure
+## Project structure
 
 ```
-studyspot/
-├── public/            User interface (HTML, CSS, JavaScript, Mapbox map)
-│   ├── index.html
-│   ├── css/
-│   ├── js/
-│   └── img/
-├── api/               PHP endpoints (register, login, check-in, check-out, occupancy...)
-├── src/               Application logic
-│   ├── Ocupacion/     Occupancy estimation module
-│   ├── Gamificacion/  Points, weekly ranking and weekly goal module
-│   └── Database/      MySQL connection (PDO, prepared statements)
+StudySpot/
+├── public/                 Web pages, CSS, JavaScript modules and images
+│   ├── index.html · registro.html · recuperar.html · restablecer.html   Sign-in and account pages
+│   ├── inicio.html (map) · biblioteca.html · checkin.html
+│   ├── amigos.html · usuario.html · perfil.html · ranking.html · admin.html
+│   ├── css/                tokens.css · base.css · components.css
+│   └── js/                 api.js (the only fetch) and one module per screen
+├── api/                    One PHP file per endpoint (see below)
+├── src/                    Business logic by module
+│   ├── constantes.php      Business constants (the single source of truth)
+│   ├── Database/           PDO connection
+│   ├── Usuarios/           Registration, sign-in, session, password recovery
+│   ├── Sesiones/           Check-in and check-out, expiry, distance (haversine)
+│   ├── Ocupacion/          Occupancy estimate and reliability
+│   ├── Amigos/             Friend requests, blocking, contact profile
+│   ├── Gamificacion/       Points, profile, weekly ranking
+│   ├── Horarios/           Opening hours and special periods
+│   └── Correo/             Email sending and templates
 ├── database/
-│   └── schema.sql     Table creation script
-├── docs/              Sprint documents, diagrams and wireframes
-└── README.md
+│   ├── schema.sql          Creates the studyspot database and all tables
+│   ├── datos_ejemplo.sql   Sample libraries and zones
+│   ├── historico_ejemplo.sql   Demo history (optional)
+│   └── migracion_*.sql     Upgrades for databases created before a change
+├── tests/                  Automatic tests and the runner (run_tests.php)
+├── lib/PHPMailer/          Third-party library (LGPL), not modified
+├── router.php              Development router (see Running the project)
+├── config.example.php      Configuration template, without secrets
+└── config.php              Your local configuration (not committed)
 ```
 
-This structure is the planned one and may change during Sprint 2.
+## API endpoints
+
+All endpoints return JSON. Except for registration and sign-in, they require an active session and answer `401` without one.
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/api/registro.php` | Create an account |
+| POST | `/api/login.php` | Sign in |
+| POST | `/api/logout.php` | Sign out and end the active session |
+| POST | `/api/recuperar.php` · `/api/restablecer.php` | Request and use a password-recovery link |
+| POST | `/api/checkin.php` | Start a study session with the QR token and the location |
+| POST | `/api/checkout.php` | End the session and award points |
+| GET | `/api/sesion.php` | Active session, if any |
+| GET | `/api/ocupacion.php` | Occupancy of all libraries |
+| GET | `/api/biblioteca.php?id=` | Library detail: address, today's hours, occupancy |
+| GET | `/api/franjas.php?biblioteca=&dia=` | Typical occupancy by hour |
+| GET · POST | `/api/perfil.php` · `/api/usuario.php?id=` | Own profile and profile of a friend |
+| GET · POST | `/api/amigos.php` · `/api/solicitudes.php` | Friends and friend requests |
+| GET · POST | `/api/visibilidad.php` | Location-sharing switch |
+| GET · POST | `/api/bloqueos.php` | Blocked users |
+| GET | `/api/ranking.php` | Weekly ranking and group goal |
+| GET · POST | `/api/horarios.php` | Opening hours and special periods (administrators only) |
+
+Errors use the usual HTTP codes: `400` invalid data, `401` no session, `403` not allowed, `404` not found, `409` conflict.
 
 ## Getting started
 
 ### Requirements
 
-- [XAMPP](https://www.apachefriends.org/) (Apache, PHP and MySQL)
+- [XAMPP](https://www.apachefriends.org/) (PHP and MySQL/MariaDB)
 - [Git](https://git-scm.com/)
-- A [Mapbox](https://www.mapbox.com/) access token (free account)
+- A [Mapbox](https://www.mapbox.com/) public access token (free account), for the map
 
-### Running the project locally (work in progress)
+### 1. Get the code
 
-The code is not implemented yet. These are the planned steps and they will be completed in Sprint 2.
-
-1. Clone this repository inside the `htdocs` folder of XAMPP:
 ```
-   git clone https://github.com/930089Luu/StudySpot studyspot
+git clone https://github.com/930089Luu/StudySpot.git
+cd StudySpot
 ```
-2. Start **Apache** and **MySQL** from the XAMPP control panel.
-3. Create a MySQL database called `studyspot` (for example from phpMyAdmin at `http://localhost/phpmyadmin`).
-4. Import `database/schema.sql` into that database (the file will be added in Sprint 2).
-5. Add your Mapbox token and the database credentials to the configuration file (to be defined in Sprint 2).
-6. Open `http://localhost/studyspot/public/` in your browser.
+
+### 2. Configure
+
+Copy `config.example.php` to `config.php` and fill in:
+
+- the database user and password (by default in XAMPP: `root` with an empty password),
+- the public URL of the app (for example `http://127.0.0.1:8765`),
+- the email transport (`archivo` saves emails as files in `storage/correos/`; use it while developing),
+- your Mapbox token.
+
+### 3. Create the database
+
+Start **MySQL** from the XAMPP control panel, then run:
+
+```
+C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 < database\schema.sql
+C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 < database\datos_ejemplo.sql
+```
+
+If you already had a database from an earlier version, do not recreate it. Apply the `migracion_*.sql` files that correspond to the changes you are missing, in the order of their names.
+
+### 4. Run the app
+
+From the project folder:
+
+```
+C:\xampp\php\php.exe -S 127.0.0.1:8765 -t . router.php
+```
+
+Then open `http://127.0.0.1:8765/public/index.html`.
+
+Always start the server with `router.php`. Without it, the built-in PHP server would also serve private folders such as `src/` and `storage/`.
+
+### 5. Run the tests
+
+With MySQL running and `config.php` in place:
+
+```
+C:\xampp\php\php.exe tests\run_tests.php
+```
+
+Every test should print `PASS`, and the last line gives the total. The test runner creates and deletes its own data.
+
+## Known limitations
+
+- **Check-in from a phone needs HTTPS.** Browsers only give access to the camera and the location over HTTPS or on `localhost`. Testing check-in from a phone requires an HTTPS address; this is being solved for the demonstration.
+- **Occupancy is an estimate.** Values depend on how many students use the app, so they are less reliable when few users are active. The app shows this with the reliability indicator.
+- **Demo data.** The sample libraries and history are for demonstration. Real opening hours and capacities must be checked before using the app with real students.
 
 ## Roadmap
 
 | Sprint | Focus | Status |
 |---|---|---|
-| Sprint 0 | Discovery and proposal: state of the art and project idea | Done |
-| Sprint 1 | Analysis and planning: User Stories, models, architecture | In progress |
-| Sprint 2 | Coding and testing | Planned |
+| Sprint 0 | Discovery: state of the art and project idea | Done |
+| Sprint 1 | Analysis and planning: user stories, data model, architecture, wireframes | Done |
+| Sprint 2 | Coding and testing | In progress (review on 4 December 2026) |
 | Sprint 3 | Deployment and user testing | Planned |
 
 ## Team
 
-| | |
+| Member | Role |
 |---|---|
 | **Lucía Claver Bolea** | Developer |
 | **Miguel Salado Serrano** | Developer |
