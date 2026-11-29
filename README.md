@@ -120,6 +120,7 @@ StudySpot/
 │   ├── historico_ejemplo.sql   Demo history (optional)
 │   └── migracion_*.sql     Upgrades for databases created before a change
 ├── tests/                  Automatic tests and the runner (run_tests.php)
+│                           rnf_seguridad.php covers the SQL injection test (NF08)
 ├── lib/PHPMailer/          Third-party library (LGPL), not modified
 ├── router.php              Development router (see Running the project)
 ├── config.example.php      Configuration template, without secrets
@@ -173,7 +174,7 @@ Copy `config.example.php` to `config.php` and fill in:
 - the database user and password (by default in XAMPP: `root` with an empty password),
 - the public URL of the app (for example `http://127.0.0.1:8765`),
 - the email transport (`archivo` saves emails as files in `storage/correos/`; use it while developing),
-- your Mapbox token.
+- your Mapbox token. Tip: in your Mapbox account, restrict the token to `http://127.0.0.1:8765/*` and `http://localhost/*`, so it only works from your local setup.
 
 ### 3. Create the database
 
@@ -211,8 +212,23 @@ Every test should print `PASS`, and the last line gives the total. The test runn
 ## Known limitations
 
 - **Check-in from a phone needs HTTPS.** Browsers only give access to the camera and the location over HTTPS or on `localhost`. Testing check-in from a phone requires an HTTPS address; this is being solved for the demonstration.
+- **Camera permission.** The QR scanner needs camera access. If it is blocked, the app asks you to enable it in the browser settings and then press "Activar cámara" (on iPhone: Ajustes > Safari > Cámara). Counting that button, check-in takes 3 taps in that case, and 2 when the permission is already granted.
 - **Occupancy is an estimate.** Values depend on how many students use the app, so they are less reliable when few users are active. The app shows this with the reliability indicator.
 - **Demo data.** The sample libraries and history are for demonstration. Real opening hours and capacities must be checked before using the app with real students.
+
+## Non-functional requirements
+
+| ID | Requirement | Status |
+|---|---|---|
+| NF01 | Check-in in 3 taps or fewer | Met (2 taps with camera access, measured on a phone) |
+| NF02 | Map in under 3 seconds, with data no older than 60 seconds | Met (measured on a phone; the library screen refreshes every 60 s) |
+| NF03 | Passwords encrypted and all communication over HTTPS | Passwords: met. HTTPS: pending deployment |
+| NF04 | Location visible only to accepted friends, off by default, withdrawable | Met |
+| NF05 | Recent Chrome and Safari, without installing anything | Met (Chrome desktop and mobile, Safari on iPhone) |
+| NF06 | Reliability indicator next to the occupancy percentage | Met |
+| NF07 | Phone coordinates used for validation and not stored | Met |
+| NF08 | Database queries with prepared statements | Met (automatic test T145) |
+| NF09 | Administration endpoints for administrators only | Met (automatic tests T85–T86; students get 403) |
 
 ## Roadmap
 
