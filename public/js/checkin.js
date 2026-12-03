@@ -4,9 +4,11 @@
  * (escaner.js) o se abre directamente con la cámara del móvil.
  * La ubicación se pide en el navegador, pero el token y la distancia los comprueba el servidor.
  */
-import { getSesionActiva, hacerCheckin, hacerCheckout } from './api.js';
+import { getAmigos, getSesionActiva, hacerCheckin, hacerCheckout } from './api.js';
+import { pintarAvatar } from './avatar.js';
 import { iniciarEscaner, isCamaraDisponible } from './escaner.js';
 import { MENSAJE_ERROR_GENERICO, mostrarAlerta } from './formulario.js';
+import { getIniciales } from './iniciales.js';
 import { PARAM_TOKEN, PARAM_ZONA, RUTA_LOGIN, leerZonaDeTexto, leerZonaDeUrl } from './rutas.js';
 
 const HTTP_OK = 200;
@@ -15,6 +17,17 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONFLICT = 409;
+// Anillo y puntos de la sesión activa (solo para enseñarlos: los puntos de verdad los da el servidor).
+const SEGUNDOS_POR_PUNTO = 15 * 60;
+const PUNTOS_MAXIMOS = 16;
+const SEGUNDOS_MAXIMOS = 4 * 60 * 60;
+// Anillo de 16 trozos (uno por punto). Medidas en unidades de pathLength = 100 del círculo.
+const LARGO_TROZO = 100 / 16;
+const HUECO_TROZO = 2.6; // incluye lo que ocupan los extremos redondeados del trazo
+const ANILLO_RADIO = 94;
+const NS_SVG = 'http://www.w3.org/2000/svg';
+// Caras de amigos en la fila "Estudiando contigo"
+const AMIGOS_MAX_CARAS = 3;
 const ESTADOS = ['cargando', 'escanear', 'permiso', 'error', 'activa', 'terminada'];
 const SEGUNDOS_POR_MINUTO = 60;
 const SEGUNDOS_POR_HORA = 3600;
@@ -24,7 +37,9 @@ const MS_POR_SEGUNDO = 1000;
 const OPCIONES_UBICACION = { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 };
 
 const MENSAJE_SIN_CONEXION = 'No se ha podido conectar. Revisa tu conexión e inténtalo de nuevo.';
-const MENSAJE_SIN_PERMISO = 'Sin permiso de ubicación no podemos comprobar que estás en la biblioteca.';
+const TITULO_ERROR = 'No se ha podido hacer el check-in';
+const TITULO_CERRADA = 'Biblioteca cerrada';
+const MENSAJE_SIN_PERMISO ='Sin permiso de ubicación no podemos comprobar que estás en la biblioteca.';
 const DETALLE_SIN_PERMISO = 'Activa la ubicación para esta página en los ajustes del navegador y vuelve a intentarlo.';
 const MENSAJE_SIN_UBICACION = 'No hemos podido obtener tu ubicación. Inténtalo de nuevo.';
 const MENSAJE_NAVEGADOR = 'Este navegador no permite obtener tu ubicación en esta página (hace falta HTTPS).';
@@ -173,13 +188,18 @@ async function llamarApi(llamada, datos) {
   }
 }
 
-function mostrarError(mensaje, detalle = '', { isReintentable = true } = {}) {
+function mostrarError(mensaje, detalle = '', { isReintentable = true, titulo = TITULO_ERROR } = {}) {
   detenerCronometro();
+  document.getElementById('titulo-error').textContent = titulo;
   document.getElementById('error-mensaje').textContent = mensaje;
   const elementoDetalle = document.getElementById('error-detalle');
   elementoDetalle.textContent = detalle;
   elementoDetalle.hidden = detalle === '';
   document.getElementById('boton-reintentar').hidden = !isReintentable;
+  // Sin reintentar, "Volver al mapa" pasa a ser el botón principal.
+  const volver = document.getElementById('boton-error-mapa');
+  volver.classList.toggle('button--neutral', !isReintentable);
+  volver.classList.toggle('button--plain', isReintentable);
   mostrarEstado('error');
 }
 
@@ -240,7 +260,12 @@ async function enviarCheckin({ latitude, longitude }) {
     // Siempre enviamos coordenadas, así que un 400 aquí es un QR no válido: "Intentar de nuevo" vuelve a escanear.
     qr = null;
   }
-  const { error, biblioteca } = respuesta.cuerpo;
+  const { error, biblioteca, cerrada } = respuesta.cuerpo;
+  if (cerrada) {
+    // Biblioteca cerrada ahora (US08): reintentar no sirve hasta que abra.
+    mostrarError(error ?? MENSAJE_ERROR_GENERICO, '', { isReintentable: false, titulo: TITULO_CERRADA });
+    return;
+  }
   const detalle = respuesta.estado === HTTP_FORBIDDEN && biblioteca
     ? `Acércate a ${biblioteca} y vuelve a intentarlo.`
     : '';
@@ -249,10 +274,80 @@ async function enviarCheckin({ latitude, longitude }) {
 
 function mostrarSesionActiva(sesion) {
   document.getElementById('sesion-biblioteca').textContent = sesion.biblioteca;
-  document.getElementById('sesion-detalle').textContent = `${sesion.zona} · Check-in a las ${sesion.hora_inicio}`;
+  document.getElementById('sesion-zona').textContent = sesion.zona;
+  document.getElementById('sesion-desde').textContent = sesion.hora_inicio;
   mostrarAlerta(document.getElementById('alerta-checkout'), '');
+  crearSegmentos();
   iniciarCronometro(sesion.segundos);
   mostrarEstado('activa');
+  mostrarAmigosAqui(sesion.biblioteca);
+}
+
+/** 16 trozos de pista gris y 16 de progreso encima (uno por punto, con un hueco entre ellos). */
+function crearSegmentos() {
+  const svg = document.getElementById('sesion-segmentos');
+  if (svg.childElementCount > 0) return;
+  const crear = (clase, indice) => {
+    const trozo = document.createElementNS(NS_SVG, 'circle');
+    trozo.setAttribute('class', clase);
+    trozo.setAttribute('cx', '100');
+    trozo.setAttribute('cy', '100');
+    trozo.setAttribute('r', String(ANILLO_RADIO));
+    trozo.setAttribute('pathLength', '100');
+    // El hueco queda centrado entre trozo y trozo (el primero empieza arriba).
+    trozo.setAttribute('stroke-dashoffset', String(-(indice * LARGO_TROZO + HUECO_TROZO / 2)));
+    return trozo;
+  };
+  for (let indice = 0; indice < PUNTOS_MAXIMOS; indice += 1) {
+    const pista = crear('estudio__pista', indice);
+    pista.setAttribute('stroke-dasharray', `${LARGO_TROZO - HUECO_TROZO} 100`);
+    svg.append(pista);
+  }
+  for (let indice = 0; indice < PUNTOS_MAXIMOS; indice += 1) svg.append(crear('estudio__progreso', indice));
+}
+
+/** Llena los trozos: los de los puntos ganados enteros y el actual según lo que lleva. */
+function llenarSegmentos(segundos) {
+  const trozos = document.querySelectorAll('#sesion-segmentos .estudio__progreso');
+  trozos.forEach((trozo, indice) => {
+    const parte = Math.max(0, Math.min(1, (segundos - indice * SEGUNDOS_POR_PUNTO) / SEGUNDOS_POR_PUNTO));
+    const largo = parte * (LARGO_TROZO - HUECO_TROZO);
+    trozo.setAttribute('stroke-dasharray', `${largo.toFixed(3)} 100`);
+    // Sin nada que enseñar se oculta: el extremo redondeado dibujaría un punto.
+    trozo.style.opacity = parte > 0 ? '1' : '0';
+    trozo.classList.toggle('estudio__progreso--lleno', parte >= 1);
+  });
+}
+
+/**
+ * Amigos que comparten su ubicación y estudian ahora en esta misma biblioteca (los mismos que se
+ * ven en el mapa). Si no hay ninguno, o falla, la fila no sale.
+ */
+async function mostrarAmigosAqui(biblioteca) {
+  const fila = document.getElementById('fila-amigos');
+  try {
+    const respuesta = await getAmigos();
+    const aqui = respuesta.estado === HTTP_OK
+      ? respuesta.cuerpo.amigos.filter((amigo) => amigo.biblioteca === biblioteca)
+      : [];
+    fila.hidden = aqui.length === 0;
+    if (aqui.length === 0) return;
+    const caras = aqui.slice(0, AMIGOS_MAX_CARAS).map((amigo) => {
+      const cara = document.createElement('span');
+      cara.className = 'estudio__amigo';
+      pintarAvatar(cara, amigo.avatar, getIniciales(amigo.nombre));
+      return cara;
+    });
+    const nombres = document.createElement('span');
+    nombres.className = 'estudio__amigos-texto';
+    nombres.textContent = aqui.length === 1 ? aqui[0].nombre.split(' ')[0] : `${aqui.length}`;
+    const contenedor = document.getElementById('sesion-amigos');
+    contenedor.replaceChildren(...caras, nombres);
+    contenedor.setAttribute('aria-label', aqui.map((amigo) => amigo.nombre).join(', '));
+  } catch (error) {
+    console.error(error);
+    fila.hidden = true;
+  }
 }
 
 /**
@@ -262,10 +357,21 @@ function mostrarSesionActiva(sesion) {
 function iniciarCronometro(segundosIniciales) {
   detenerCronometro();
   const elemento = document.getElementById('sesion-tiempo');
+  const puntos = document.getElementById('sesion-puntos');
+  const anillo = document.getElementById('sesion-anillo');
+  const siguiente = document.getElementById('sesion-siguiente');
   const inicio = performance.now();
   const actualizar = () => {
     const segundos = segundosIniciales + Math.floor((performance.now() - inicio) / MS_POR_SEGUNDO);
     elemento.textContent = formatearCronometro(segundos);
+    // Lo mismo que calcula el servidor al hacer check-out: 1 punto cada 15 min, hasta 16 (4 h).
+    const ganados = Math.min(PUNTOS_MAXIMOS, Math.floor(segundos / SEGUNDOS_POR_PUNTO));
+    puntos.textContent = String(ganados);
+    siguiente.textContent = ganados < PUNTOS_MAXIMOS
+      ? `en ${formatearCuentaAtras(SEGUNDOS_POR_PUNTO - (segundos % SEGUNDOS_POR_PUNTO))}`
+      : 'Máximo conseguido';
+    anillo.style.setProperty('--progreso', String(Math.min(100, (segundos / SEGUNDOS_MAXIMOS) * 100)));
+    llenarSegmentos(segundos);
   };
   actualizar();
   cronometro = setInterval(actualizar, MS_POR_SEGUNDO);
@@ -276,11 +382,18 @@ function detenerCronometro() {
   cronometro = null;
 }
 
+/** "12:05" (minutos y segundos) hasta el siguiente punto. */
+function formatearCuentaAtras(segundos) {
+  const minutos = Math.floor(segundos / SEGUNDOS_POR_MINUTO);
+  return `${minutos}:${String(segundos % SEGUNDOS_POR_MINUTO).padStart(2, '0')}`;
+}
+
+/** Como el temporizador de Reloj: "43:07" y, a partir de una hora, "1:43:07". */
 function formatearCronometro(segundos) {
   const horas = Math.floor(segundos / SEGUNDOS_POR_HORA);
   const minutos = Math.floor((segundos % SEGUNDOS_POR_HORA) / SEGUNDOS_POR_MINUTO);
-  const resto = segundos % SEGUNDOS_POR_MINUTO;
-  return [horas, minutos, resto].map((valor) => String(valor).padStart(2, '0')).join(':');
+  const resto = String(segundos % SEGUNDOS_POR_MINUTO).padStart(2, '0');
+  return horas > 0 ? `${horas}:${String(minutos).padStart(2, '0')}:${resto}` : `${minutos}:${resto}`;
 }
 
 async function handleCheckout(evento) {
