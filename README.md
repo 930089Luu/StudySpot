@@ -202,7 +202,14 @@ The **administrator** role can be handed over, and there is always at least one.
 - **Customisable avatar**: skin, hairstyle, hair and eye colour, glasses, hats, earrings, freckles… or your initials if you prefer.
 - **Settings**: name, password, **language** (Spanish, English and Portuguese), **appearance** (automatic, light or dark), **share where I study** and blocked people.
 - **Your data (GDPR)**: download all your data or **delete your account** with everything in it. There is also a legal and privacy page.
-- A forgotten password is recovered **by email** with a single-use link.
+
+### Password recovery
+
+If you forget your password, you ask for a link with your university email. StudySpot sends an email in its own style with a **"Crear nueva contraseña"** ("Create a new password") button. The link **expires after 60 minutes and works only once**, and only its SHA-256 hash is stored in the database. If you did not ask for it, you can ignore the email: your password stays the same.
+
+<p align="center">
+  <img src="docs/capturas/correo-recuperacion.png" width="640" alt="Password recovery email received in the inbox">
+</p>
 
 ---
 
