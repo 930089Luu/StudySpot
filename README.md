@@ -78,7 +78,7 @@ The first time the app is opened, **Sito** (the mascot: a map pin with the point
 Each step uses a real piece of the interface that you can tap: choosing a library from the list, scanning the QR code, watching the points ring grow and seeing what you can do with friends. It ends with a summary of the four ideas, like the "What's New" screen of Apple's apps. It can be skipped at any time.
 
 </td>
-<td width="38%" align="center"><img src="docs/capturas/bienvenida.png" width="240" alt="Last step of the welcome tour with the summary"></td>
+<td width="38%" align="center"><img src="docs/capturas/bienvenida-resumen.png" width="240" alt="Last step of the welcome tour with the summary"></td>
 </tr>
 </table>
 
