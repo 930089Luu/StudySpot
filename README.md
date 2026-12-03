@@ -4,7 +4,7 @@
 
 **Know how busy the library is before you leave home, and see where your friends are studying.**
 
-*QR check-in · occupancy estimate · friends · points · ranking · opening hours*
+*QR check-in · occupancy estimate · friends · groups and weekly ranking · points · opening hours*
 
 ![Course](https://img.shields.io/badge/course-Programming%20Lab%20%5B22356%5D-1B2A41)
 ![University](https://img.shields.io/badge/ISLA%20Gaia-2026%2F2027-0F9D8F)
@@ -20,6 +20,28 @@
 
 > **Finding a free desk shouldn't depend on luck.** StudySpot is a web app for university students. When they arrive at the library they scan the QR code of their zone, and when they leave the session ends. With those records, anyone can see how full each library is, at what times it is usually quiet and which friends are studying.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/capturas/mapa.png" width="220" alt="Map with the occupancy ring of ISLA Gaia and friends studying there"><br><sub><b>Map</b> · occupancy and friends</sub></td>
+    <td align="center"><img src="docs/capturas/mapa-lista.png" width="220" alt="Library list ordered by occupancy"><br><sub><b>Libraries</b> · favourite first</sub></td>
+    <td align="center"><img src="docs/capturas/biblioteca.png" width="220" alt="Library detail with current occupancy and typical hours"><br><sub><b>Library</b> · now and typical hours</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/capturas/sesion-activa.png" width="220" alt="Active study session with a ring of 16 points"><br><sub><b>Study session</b> · 1 point every 15 min</sub></td>
+    <td align="center"><img src="docs/capturas/grupo.png" width="220" alt="Group with weekly podium and ranking"><br><sub><b>Group</b> · weekly podium and ranking</sub></td>
+    <td align="center"><img src="docs/capturas/social-amigos.png" width="220" alt="Friends and friend requests"><br><sub><b>Social</b> · friends and requests</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/capturas/avatar.png" width="220" alt="Avatar editor"><br><sub><b>Avatar</b> · customisable</sub></td>
+    <td align="center"><img src="docs/capturas/ajustes.png" width="220" alt="Settings: account, language, appearance and privacy"><br><sub><b>Settings</b> · language, appearance, privacy</sub></td>
+    <td align="center"><img src="docs/capturas/bienvenida.png" width="220" alt="Welcome tour with Sito, the mascot"><br><sub><b>Welcome</b> · tour with Sito</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots from the local development setup (phone size, 390 px) with demo data: the people and the occupancy are not real.</sub>
+
 ## Features
 
 | ID | Feature | Priority | Status |
@@ -34,7 +56,16 @@
 | US08 | Opening hours and special calendar (exams, holidays), managed by administrators | Could | Done |
 | US09 | Password recovery by email | Added in Sprint 2 | Done |
 
-Extras added during Sprint 2: favourite library, open or closed status of each library (check-in is not allowed when it is closed), a social screen that groups friends and groups, and a customisable avatar.
+Extras added during Sprint 2:
+
+- **Groups:** each person can be in several groups (class, friends, study partners). Every group has its own weekly ranking with a podium and a shared weekly goal set by its administrators.
+- **Social screen** that brings friends and groups together, and **friends on the map** (only those who share their location and are studying right now).
+- **Favourite library**, which the map opens on and which comes first in the list.
+- **Open or closed status** of each library, in the library's own time zone. Check-in is not allowed while it is closed.
+- **Customisable avatar** (or your initials) and an **active session screen** with the points ring and who is studying with you.
+- **Settings:** name, password, language (Spanish, English, Portuguese), light or dark appearance, location sharing and blocked people.
+- **Your data (GDPR):** download all your data or delete your account, plus a legal and privacy page.
+- **Welcome tour** with Sito, the mascot, the first time the app is opened.
 
 ## How occupancy is estimated
 
@@ -65,7 +96,7 @@ A layered web application with no hardware dependency. The browser is the only c
 flowchart TB
   A["Mobile or desktop browser<br/>camera · geolocation · Mapbox"] --> B["public/<br/>HTML · CSS · JavaScript modules<br/>api.js is the only file that calls fetch"]
   B --> C["api/<br/>one PHP file per endpoint<br/>reads the request, returns JSON and an HTTP code"]
-  C --> D["src/<br/>business logic by module<br/>Usuarios · Sesiones · Ocupacion · Amigos · Gamificacion · Horarios · Correo"]
+  C --> D["src/<br/>business logic by module<br/>Usuarios · Sesiones · Ocupacion · Amigos · Grupos · Gamificacion · Horarios · Correo"]
   D --> E[("MySQL / MariaDB<br/>prepared statements")]
 ```
 
@@ -73,13 +104,15 @@ flowchart TB
 
 | Table | Purpose |
 |---|---|
-| `usuario` | Accounts (student or administrator), password hash, sharing switch |
+| `usuario` | Accounts (student or administrator), password hash, sharing switch, favourite library, language and avatar |
 | `recuperacion_password` | Password-recovery tokens (hashed, single use, expiring) |
-| `biblioteca` | Libraries: address, coordinates, capacity, adoption factor |
+| `biblioteca` | Libraries: address, coordinates, capacity, adoption factor, time zone |
 | `zona` | Zones of each library, each with its printed QR token |
 | `sesion_estudio` | Study sessions (no coordinates stored) |
 | `amistad` | Friend requests and friendships, one row per pair |
 | `bloqueo` | Blocks between users |
+| `grupo` | Groups: name and weekly goal |
+| `grupo_miembro` | Members of each group, their role (administrator or member) and pending invitations |
 | `horario_biblioteca` | Weekly opening hours (7 rows per library) |
 | `calendario_especial` | Special periods (exams, holidays) with closed or reduced hours |
 
@@ -99,26 +132,34 @@ flowchart TB
 StudySpot/
 ├── public/                 Web pages, CSS, JavaScript modules and images
 │   ├── index.html · registro.html · recuperar.html · restablecer.html   Sign-in and account pages
-│   ├── inicio.html (map) · biblioteca.html · checkin.html
-│   ├── amigos.html · usuario.html · perfil.html · ranking.html · admin.html
-│   ├── css/                tokens.css · base.css · components.css
-│   └── js/                 api.js (the only fetch) and one module per screen
+│   ├── bienvenida.html     Welcome tour with Sito (first visit)
+│   ├── inicio.html (map) · biblioteca.html · checkin.html (QR and active session)
+│   ├── social.html · grupo.html · usuario.html   Friends, groups and a friend's profile
+│   ├── perfil.html · ajustes.html · avatar.html · legal.html · admin.html
+│   ├── amigos.html · ranking.html   Old addresses, they redirect to social.html
+│   ├── css/                tokens.css · base.css · components.css · ios.css
+│   └── js/                 api.js (the only fetch), one module per screen, i18n.js (translations)
+│       └── vendor/         jsQR (Apache 2.0) and DiceBear Toon Head (CC BY 4.0)
 ├── api/                    One PHP file per endpoint (see below)
 ├── src/                    Business logic by module
 │   ├── constantes.php      Business constants (the single source of truth)
 │   ├── Database/           PDO connection
-│   ├── Usuarios/           Registration, sign-in, session, password recovery
+│   ├── Usuarios/           Registration, sign-in, password recovery, avatar, account and GDPR
 │   ├── Sesiones/           Check-in and check-out, expiry, distance (haversine)
 │   ├── Ocupacion/          Occupancy estimate and reliability
 │   ├── Amigos/             Friend requests, blocking, contact profile
+│   ├── Grupos/             Groups, members, invitations and administrators
 │   ├── Gamificacion/       Points, profile, weekly ranking
 │   ├── Horarios/           Opening hours and special periods
 │   └── Correo/             Email sending and templates
 ├── database/
 │   ├── schema.sql          Creates the studyspot database and all tables
 │   ├── datos_ejemplo.sql   Sample libraries and zones
+│   ├── horarios_ejemplo.sql    Sample opening hours and special periods
 │   ├── historico_ejemplo.sql   Demo history (optional)
+│   ├── demo_ocupacion_ahora.sql   Demo occupancy for right now (expires after 4 h)
 │   └── migracion_*.sql     Upgrades for databases created before a change
+├── docs/capturas/          Screenshots used in this README
 ├── tests/                  Automatic tests and the runner (run_tests.php)
 │                           rnf_seguridad.php covers the SQL injection test (NF08)
 ├── lib/PHPMailer/          Third-party library (LGPL), not modified
@@ -140,14 +181,19 @@ All endpoints return JSON. Except for registration and sign-in, they require an 
 | POST | `/api/checkin.php` | Start a study session with the QR token and the location |
 | POST | `/api/checkout.php` | End the session and award points |
 | GET | `/api/sesion.php` | Active session, if any |
-| GET | `/api/ocupacion.php` | Occupancy of all libraries |
+| GET | `/api/ocupacion.php` | Occupancy and open or closed status of all libraries |
+| GET | `/api/mapa.php` | Public Mapbox token for the map (it lives only in `config.php`) |
 | GET | `/api/biblioteca.php?id=` | Library detail: address, today's hours, occupancy |
 | GET | `/api/franjas.php?biblioteca=&dia=` | Typical occupancy by hour |
-| GET · POST | `/api/perfil.php` · `/api/usuario.php?id=` | Own profile and profile of a friend |
-| GET · POST | `/api/amigos.php` · `/api/solicitudes.php` | Friends and friend requests |
+| GET · POST | `/api/perfil.php` · `/api/usuario.php?id=` | Own profile (and avatar) and profile of a friend |
+| GET · POST | `/api/favorita.php` | Favourite library |
+| GET · POST | `/api/cuenta.php` | Name, password, language, appearance and account deletion |
+| GET | `/api/mis-datos.php` | Download all your data (GDPR) |
+| GET · POST | `/api/amigos.php` · `/api/solicitudes.php` | Friends (with the library where each one is studying, if they share it) and friend requests |
 | GET · POST | `/api/visibilidad.php` | Location-sharing switch |
 | GET · POST | `/api/bloqueos.php` | Blocked users |
-| GET | `/api/ranking.php` | Weekly ranking and group goal |
+| GET · POST | `/api/grupos.php` | Your groups and invitations; create, invite, accept, edit, leave |
+| GET | `/api/ranking.php?grupo=` | Weekly ranking and goal of one of your groups |
 | GET · POST | `/api/horarios.php` | Opening hours and special periods (administrators only) |
 
 Errors use the usual HTTP codes: `400` invalid data, `401` no session, `403` not allowed, `404` not found, `409` conflict.
@@ -183,9 +229,12 @@ Start **MySQL** from the XAMPP control panel, then run:
 ```
 C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 < database\schema.sql
 C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 < database\datos_ejemplo.sql
+C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 < database\horarios_ejemplo.sql
 ```
 
-If you already had a database from an earlier version, do not recreate it. Apply the `migracion_*.sql` files that correspond to the changes you are missing, in the order of their names.
+Optional, to see the map and the typical hours with demo data: `historico_ejemplo.sql` and then `demo_ocupacion_ahora.sql` (its sessions expire after 4 hours).
+
+If you already had a database from an earlier version, do not recreate it. Run `schema.sql` again (it only adds the missing tables and columns, it does not delete anything) and apply the `migracion_*.sql` files you are missing, in the order of their names.
 
 ### 4. Run the app
 
@@ -245,5 +294,10 @@ Every test should print `PASS`, and the last line gives the total. The test runn
 |---|---|
 | **Lucía Claver Bolea** | Developer |
 | **Miguel Salado Serrano** | Developer |
+
+### Credits
+
+- Avatars: [DiceBear](https://www.dicebear.com/) *Toon Head* style by Johan Melin, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), generated with DiceBear (MIT), with extra pieces drawn for StudySpot.
+- QR reading: [jsQR](https://github.com/cozmo/jsQR) (Apache 2.0). Email: [PHPMailer](https://github.com/PHPMailer/PHPMailer) (LGPL 2.1). Maps: [Mapbox GL JS](https://www.mapbox.com/).
 
 Project for the course **Programming Lab [22356]** · ISLA Gaia · 2026/2027. The Scrum Master role rotates between the two team members.
